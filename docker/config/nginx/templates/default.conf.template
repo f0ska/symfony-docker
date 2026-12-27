@@ -6,9 +6,28 @@ server {
     ssl_certificate ${SSL_CERT_PUBLIC};
     ssl_certificate_key ${SSL_CERT_PRIVATE};
 
-    root /var/www/project/public;
+    root /var/www/${SYMFONY_APP_DIR}/public;
     index index.php;
     autoindex off;
+
+    # Resolve on demand so a temporary DNS failure during replacement cannot retain an old peer.
+    resolver 127.0.0.11 valid=1s ipv6=off;
+    resolver_timeout 2s;
+    set $fpm_backend php:9000;
+
+    location = /_wrapper/health {
+        access_log off;
+        return 204;
+    }
+
+    location = /_wrapper/fpm-ping {
+        allow 127.0.0.1;
+        deny all;
+        access_log off;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $fastcgi_script_name;
+        fastcgi_pass $fpm_backend;
+    }
 
     location / {
         try_files $uri /index.php$is_args$args;
@@ -18,11 +37,10 @@ server {
 
     location ~ ^/index\.php(/|$) {
         fastcgi_read_timeout 18000;
-        fastcgi_pass fpm_backend;
+        fastcgi_pass $fpm_backend;
         fastcgi_split_path_info ^(.+\.php)(/.*)$;
         expires off; # no need to cache php executable files
         include fastcgi_params;
-        fastcgi_param APP_ENV ${APP_ENV};
         fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
         fastcgi_param DOCUMENT_ROOT $realpath_root;
         internal;
@@ -31,11 +49,4 @@ server {
     location ~ \.php$ {
         return 404;
     }
-
-    error_log /var/project/nginx-error.log;
-    access_log /var/project/nginx-access.log;
-}
-
-upstream fpm_backend {
-    server php:9000;
 }

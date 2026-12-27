@@ -1,2 +1,2 @@
 #!/bin/bash
-docker compose exec -u project php sh -lc 'exec "${SYMFONY_APP_DIR:-project}/bin/console" "$@"' sh "$@"
+exec docker compose exec -u project php sh -c 'exec "$SYMFONY_APP_DIR/bin/console" "$@"' sh "$@"

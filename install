@@ -1,2 +1,2 @@
 #!/bin/sh
-docker compose exec -u project php sh -lc 'symfony new "${SYMFONY_APP_DIR:-project}" --webapp --version="${SYMFONY_VERSION:-7.4}" "$@"' sh "$@"
+exec docker compose exec -u root php project-entrypoint install "$@"
