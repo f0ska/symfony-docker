@@ -47,3 +47,19 @@ jobs:
                   SYMFONY_BRANCH: ${{ matrix.symfony }}
                   PHP_BRANCH: ${{ matrix.php }}
               run: ./docker/tests/run.py --scenario "$SYMFONY_BRANCH" "$PHP_BRANCH"
+
+    arm64:
+        name: ARM64 / Symfony LTS / latest compatible PHP
+        runs-on: ubuntu-24.04-arm
+        needs: validate
+
+        steps:
+            - uses: actions/checkout@v6
+
+            - name: Set up Docker Compose v5
+              uses: docker/setup-compose-action@v2
+              with:
+                  version: v5.8.1
+
+            - name: Exercise the wrapper with default versions
+              run: ./docker/tests/run.py
