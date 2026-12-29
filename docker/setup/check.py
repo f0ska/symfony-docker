@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
+import shlex
 import shutil
 import subprocess
 import sys
@@ -363,6 +365,55 @@ def check_compose_prerequisite(root):
                 assert not (root / ".setup-cache").exists()
 
 
+def check_runner_cache():
+    with tempfile.TemporaryDirectory(prefix="runner-cache-check-") as directory:
+        workspace = Path(directory)
+        root = workspace / "checkout"
+        runner = runpy.run_path(str(ROOT / "docker/tests/run.py"))
+        runner["copy_sources"](root)
+
+        metadata = workspace / "metadata"
+        metadata.mkdir()
+        seed(metadata)
+        source = shlex.quote(str(metadata / ".setup-cache"))
+        scripts = {
+            "bin/git": "exit 0\n",
+            "bin/docker": "test \"$*\" = 'compose version --short' && echo 5.8.1\n",
+            "setup": (
+                'if [ "$*" = "--matrix" ]; then\n'
+                f'    cp -R {source} .setup-cache\n'
+                '    printf \'%s\\n\' \'{"include":[{"symfony":"7.4","php":"8.4"}]}\'\n'
+                'fi\n'
+            ),
+            "docker/tests/scenario.sh": (
+                f'diff -r {source} .setup-cache\n'
+                'echo "Scenario started with the validation cache"\n'
+                'echo refreshed > .setup-cache/php-pie-latest.json\n'
+            ),
+        }
+        for name, script in scripts.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("#!/bin/sh\nset -eu\n" + script)
+            path.chmod(0o755)
+        (root / "docker/setup/check.py").write_text("print('Validation passed')\n")
+
+        snapshot = workspace / "snapshot"
+        command = ("./docker/tests/run.py", "--cache-dir", str(snapshot))
+        env = os.environ | {"PATH": f"{root / 'bin'}:{os.environ['PATH']}"}
+        produced = subprocess.run([*command, "--matrix-json"], cwd=root, env=env,
+                                  capture_output=True, text=True, check=False)
+        assert produced.returncode == 0, produced.stderr
+        assert json.loads(produced.stdout) == {"include": [{"symfony": "7.4", "php": "8.4"}]}
+        expected = {path.name: path.read_bytes() for path in (metadata / ".setup-cache").iterdir()}
+        for mode in (("--scenario", "7.4", "8.4"), ()):
+            consumed = subprocess.run([*command, *mode], cwd=root, env=env,
+                                      capture_output=True, text=True, check=False)
+            assert consumed.returncode == 0, consumed.stderr
+            assert "Scenario started with the validation cache" in consumed.stdout, consumed.stdout
+            assert {path.name: path.read_bytes() for path in snapshot.iterdir()} == expected
+
+
 def check(root):
     env = root / ".env"
     run(root, error="metadata unavailable")
@@ -588,5 +639,6 @@ if __name__ == "__main__":
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, destination)
         check_compose_prerequisite(root)
+        check_runner_cache()
         check(root)
     print("Setup regression checks passed")

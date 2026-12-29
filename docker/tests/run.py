@@ -134,11 +134,20 @@ def main():
     mode.add_argument("--matrix", action="store_true", help="run every resolved CI pair")
     mode.add_argument("--matrix-json", action="store_true", help="validate and emit the CI matrix")
     mode.add_argument("--scenario", action="store_true", help="run only the specified CI pair")
+    parser.add_argument("--cache-dir", type=Path, metavar="DIRECTORY",
+                        help="export matrix metadata to a new directory, or seed scenarios from it")
     options = parser.parse_args()
     if ((options.pair and len(options.pair) != 2)
             or (options.scenario and not options.pair)
             or (options.pair and (options.matrix or options.matrix_json))):
         parser.error("provide a Symfony and PHP branch pair, or select a matrix mode")
+    snapshot = options.cache_dir
+    if snapshot is not None:
+        snapshot = snapshot.resolve()
+        if snapshot.is_relative_to(ROOT):
+            parser.error("--cache-dir must be outside the checkout")
+        if not options.matrix_json and not snapshot.is_dir():
+            parser.error("--cache-dir must contain an exported matrix cache")
 
     for sig in (signal.SIGHUP, signal.SIGTERM):
         signal.signal(sig, interrupted)
@@ -152,6 +161,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="wrapper-test-validation-") as directory:
         common = Path(directory)
         cache = common / ".setup-cache"
+        if snapshot is not None and not options.matrix_json:
+            shutil.copytree(snapshot, cache)
         pairs = [options.pair]
         if not options.scenario:
             validate_shell(repository_paths())
@@ -161,6 +172,8 @@ def main():
             subprocess.run([sys.executable, "docker/setup/check.py"], cwd=common, env=env,
                            stdout=sys.stderr, check=True)
             if options.matrix_json:
+                if snapshot is not None:
+                    shutil.copytree(cache, snapshot)
                 print(matrix.strip())
                 return 0
             if options.matrix:
