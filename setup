@@ -149,7 +149,8 @@ if [ "$command" = install ]; then
         fail "Symfony initialization failed. Inspect the output and retry ./setup install."
 fi
 
-compose up --detach --no-build --wait --wait-timeout 240 ||
+# Compose can reuse an older image index when the platform manifest is unchanged.
+compose up --detach --no-build --force-recreate --wait --wait-timeout 240 php nginx ||
     fail "Service activation failed. Inspect docker compose logs and retry ./setup $command."
 attempt=1
 until compose exec -T nginx timeout 3 bash -ec '

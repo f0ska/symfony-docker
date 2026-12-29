@@ -1,5 +1,6 @@
 """Exercise the setup entry point in a disposable repository copy."""
 
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -9,7 +10,11 @@ import subprocess
 import sys
 import tempfile
 import time
+from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import urlencode
+
+import resolve
 
 ROOT = Path(__file__).resolve().parents[2]
 DIGEST = "a" * 64
@@ -561,7 +566,16 @@ def check(root):
     assert (alternate / "marker").read_text() == "11.4 database"
 
 
+def check_metadata_retry():
+    url = "https://example.org/metadata"
+    busy = HTTPError(url, 503, "Backend.max_conn reached", {}, None)
+    with patch.object(resolve, "urlopen", side_effect=[busy, BytesIO(b"ok")]) as request:
+        assert resolve.download(url) == "ok"
+        assert request.call_count == 2
+
+
 if __name__ == "__main__":
+    check_metadata_retry()
     prerequisite = subprocess.run([ROOT / "docker/setup/check-compose.sh"], cwd=ROOT)
     if prerequisite.returncode:
         sys.exit(prerequisite.returncode)

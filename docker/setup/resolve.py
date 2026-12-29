@@ -11,6 +11,8 @@ import re
 import stat
 import sys
 from tempfile import NamedTemporaryFile
+from time import sleep
+from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
@@ -79,8 +81,15 @@ def atomic_write(path, contents, *, configuration=None):
 
 def download(url):
     request = Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "*/*"})
-    with urlopen(request, timeout=12) as response:
-        return response.read(8_000_001).decode()
+    for delay in (1, 2, None):
+        try:
+            with urlopen(request, timeout=12) as response:
+                return response.read(8_000_001).decode()
+        except HTTPError as error:
+            error.close()
+            if error.code != 503 or delay is None:
+                raise
+            sleep(delay)
 
 
 def metadata(key, url, parse, offline):
